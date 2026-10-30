@@ -1,11 +1,12 @@
 using UnityEngine;
 using System.Collections.Generic;
 
-public class RoadManager : MonoBehaviour
+public class ChunkSpawner : MonoBehaviour
 {
     public GameObject roadSegmentPrefab;  // drag your Road Prefab in here
     public Transform player;              // drag the Player object in here
     public float segmentLength;     // the height of one road tile, in Unity units
+    public int segmentsBehindToStart = 1;  // how many segments to spawn behind the starting point
     public int segmentsAheadToKeep = 3;   // how many segments to always have spawned ahead
     public float despawnDistanceBehind = 20f;  // how far behind the player before a segment gets destroyed
     private float nextSpawnY = 0f;        // the Y position where the next segment should go
@@ -15,10 +16,14 @@ public class RoadManager : MonoBehaviour
 
     void Start()
     {
-        // figure out how tall one road segment actually is, regardless of rotation/scale
         segmentLength = roadSegmentPrefab.GetComponent<SpriteRenderer>().bounds.size.y;
-        // spawn a few segments right away so there's road to drive on immediately
-        for (int i = 0; i < segmentsAheadToKeep; i++)
+
+        // start the stack lower, so some road exists behind the player too
+        nextSpawnY = -segmentsBehindToStart * segmentLength;
+
+        // spawn the behind segments plus the ahead segments
+        int totalToSpawn = segmentsBehindToStart + segmentsAheadToKeep;
+        for (int i = 0; i < totalToSpawn; i++)
         {
             SpawnSegment();
         }

@@ -19,7 +19,7 @@ public class PlayerMovement : MonoBehaviour
     {
         // read input every frame (but don't move the object yet — that happens in FixedUpdate)
         moveInput = Input.GetAxis("Vertical");   // W/S or Up/Down: -1 to 1
-        turnInput = Input.GetAxis("Horizontal"); // A/D or Left/Right: -1 to 1
+        turnInput = Input.GetAxisRaw("Horizontal"); // A/D or Left/Right: -1 to 1
     }
 
     void FixedUpdate()
