@@ -28,6 +28,9 @@ public class RoadGridGenerator : MonoBehaviour
     public float edgeLineThickness = 0.03f;  // thinner than the center line, as a fraction of a cell
     public Color edgeLineColor = new Color(0.8f, 0.7f, 0.25f);  // a more muted yellow
 
+    //Checks for spawned cell
+    public event System.Action<Vector2Int> OnRoadCellSpawned;
+
     private const byte GRASS = 0;
     private const byte ROAD = 1;        // a main road cell
     private const byte BACK = 16;       // a back road cell is stored as BACK plus a mask of its sides
@@ -124,6 +127,8 @@ public class RoadGridGenerator : MonoBehaviour
         AddEdgeLine(cell.transform, right, new Vector2(1f, 0f));
 
         spawnedCells.Add(new Vector2Int(x, y), cell);
+        //signal to event detector
+        OnRoadCellSpawned?.Invoke(new Vector2Int(x, y));
     }
 
     // NEW: draws the solid line along one side of a cell, given what's on the other side of that edge
