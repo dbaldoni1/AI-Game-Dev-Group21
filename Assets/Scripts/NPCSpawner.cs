@@ -3,68 +3,140 @@ using System.Collections.Generic;
 
 public class NPCSpawner : MonoBehaviour
 {
+    [Header("References")]
     public Sprite npcSprite;
-    public Vector3 npcScale = Vector3.one;
-    public int sortingOrder = 5;
     public RoadGridGenerator roads;
     public Transform player;
+    [Tooltip("Leave empty to use Camera.main")]
+    public Camera cam;
 
-    public int maxNpcs = 6;
-    public float spawnChance = 0.05f;
-    public float spawnCooldown = 2f;
-    public float minSpawnDistance = 10f;
-    public float despawnDistance = 40f;
+    [Header("Appearance")]
+    public Vector3 npcScale = Vector3.one;
+    public int sortingOrder = 5;
     public float spriteFacingAngle = 0f;
 
-    private List<GameObject> activeNpcs = new List<GameObject>();
-    private float nextSpawnTime;
+    [Header("Density")]
+    [Tooltip("How many NPCs to keep alive around the player")]
+    public int targetNpcs = 25;
+    [Tooltip("Spawn attempts per second while below the target")]
+    public float spawnAttemptsPerSecond = 30f;
+    [Tooltip("For the first second, allow spawning on-screen so the scene starts busy")]
+    public bool fillScreenOnStart = true;
+    [Header("Speed")]
+    public float minSpeed = 10f;
+    public float maxSpeed = 20f;
 
-    void OnEnable() {
-        Debug.Log("NpcSpawner enabled");
-        roads.OnRoadCellSpawned += HandleRoadCell;
+    [Header("Zones (multiples of the visible screen size)")]
+    [Tooltip("Cars never spawn inside this. 1 = exactly the screen edge")]
+    public float spawnInner = 1.15f;
+    [Tooltip("Cars spawn between Inner and Outer")]
+    public float spawnOuter = 1.8f;
+    [Tooltip("Cars outside this get removed. Must be bigger than Outer")]
+    public float despawnAt = 2.3f;
+
+    private readonly List<GameObject> activeNpcs = new List<GameObject>();
+    private readonly HashSet<Vector2Int> roadCells = new HashSet<Vector2Int>();
+    private float spawnBudget;
+
+    static readonly Vector2Int[] Dirs = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
+
+    void OnEnable()  { roads.OnRoadCellSpawned += HandleRoadCell; }
+    void OnDisable() { roads.OnRoadCellSpawned -= HandleRoadCell; }
+
+    void Start()
+    {
+        if (cam == null) cam = Camera.main;
     }
 
-    void OnDisable() {
-        roads.OnRoadCellSpawned -= HandleRoadCell;
-    }
-
-    void Update() {
-        DespawnFarNpcs();
-    }
-
+    // Just remember every road cell. Spawning happens on a timer in Update,
+    // so it no longer depends on new road being generated.
     void HandleRoadCell(Vector2Int cell)
     {
-    Debug.Log("1: road cell event received " + cell);
-
-    if (activeNpcs.Count >= maxNpcs) { Debug.Log("rejected: max npcs"); return; }
-    if (Time.time < nextSpawnTime) { Debug.Log("rejected: cooldown"); return; }
-    if (Random.value > spawnChance) { Debug.Log("rejected: chance roll"); return; }
-
-    float size = roads.CellSize;
-    Vector2 spawnPos = new Vector2(cell.x * size, cell.y * size);
-
-    float dist = Vector2.Distance(spawnPos, player.position);
-    if (dist < minSpawnDistance) { Debug.Log("rejected: too close " + dist); return; }
-
-    Vector2Int[] dirs = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
-    List<Vector2Int> open = new List<Vector2Int>();
-    foreach (Vector2Int d in dirs)
-    {
-        if (roads.RoadOpens(cell, d)) open.Add(d);
+        roadCells.Add(cell);
     }
-    if (open.Count == 0) { Debug.Log("rejected: no open directions"); return; }
 
-    Vector2Int heading = open[Random.Range(0, open.Count)];
-    float lane = Random.value < 0.5f ? -1f : 1f;
+    void Update()
+    {
+        Vector2 center = cam.transform.position;
+        Vector2 half = new Vector2(cam.orthographicSize * cam.aspect, cam.orthographicSize);
 
-    float angle = Mathf.Atan2(heading.y, heading.x) * Mathf.Rad2Deg - spriteFacingAngle;
-    GameObject npc = CreateNpc(spawnPos, angle);
-    npc.GetComponent<NpcMovement>().Init(roads, heading, lane);
+        DespawnFarNpcs(center, half * despawnAt);
 
-    activeNpcs.Add(npc);
-    nextSpawnTime = Time.time + spawnCooldown;
-    Debug.Log("SPAWNED an NPC at " + spawnPos);
-}
+        bool filling = fillScreenOnStart && Time.timeSinceLevelLoad < 1f;
+        Vector2 inner = filling ? Vector2.zero : half * spawnInner;
+        Vector2 outer = half * spawnOuter;
+
+        // Several attempts per frame; most fail cheaply (not a road / occupied),
+        // so a high rate fills up quickly without doing much work.
+        spawnBudget = Mathf.Min(spawnBudget + Time.deltaTime * spawnAttemptsPerSecond, 50f);
+        while (spawnBudget >= 1f && activeNpcs.Count < targetNpcs)
+        {
+            spawnBudget -= 1f;
+            TrySpawn(center, inner, outer);
+        }
+    }
+
+    bool TrySpawn(Vector2 center, Vector2 inner, Vector2 outer)
+    {
+        if (roadCells.Count == 0) return false;
+
+        // Pick a random point in the outer rectangle, then snap it to a grid cell
+        float size = roads.CellSize;
+        Vector2 p = center + new Vector2(Random.Range(-outer.x, outer.x), Random.Range(-outer.y, outer.y));
+        Vector2Int cell = new Vector2Int(Mathf.RoundToInt(p.x / size), Mathf.RoundToInt(p.y / size));
+        if (!roadCells.Contains(cell)) return false;
+
+        // Check the snapped position is still in the spawn zone (off-screen, but not too far)
+        Vector2 spawnPos = (Vector2)cell * size;
+        Vector2 offset = spawnPos - center;
+        if (Inside(offset, inner) || !Inside(offset, outer)) return false;
+
+        if (IsOccupied(spawnPos, size)) return false;
+
+        List<Vector2Int> open = new List<Vector2Int>(4);
+        foreach (Vector2Int d in Dirs)
+            if (roads.RoadOpens(cell, d)) open.Add(d);
+        if (open.Count == 0) return false;
+
+        Vector2Int heading = open[Random.Range(0, open.Count)];
+        float lane = Random.value < 0.5f ? -1f : 1f;
+        float angle = Mathf.Atan2(heading.y, heading.x) * Mathf.Rad2Deg - spriteFacingAngle;
+
+        GameObject npc = CreateNpc(spawnPos, angle);
+        npc.GetComponent<NpcMovement>().Init(roads, heading, lane);
+        activeNpcs.Add(npc);
+        return true;
+    }
+
+    static bool Inside(Vector2 offset, Vector2 halfExtents)
+    {
+        return Mathf.Abs(offset.x) <= halfExtents.x && Mathf.Abs(offset.y) <= halfExtents.y;
+    }
+
+    // Don't stack two cars on the same cell
+    bool IsOccupied(Vector2 pos, float radius)
+    {
+        float r2 = radius * radius;
+        foreach (GameObject npc in activeNpcs)
+            if (npc != null && ((Vector2)npc.transform.position - pos).sqrMagnitude < r2)
+                return true;
+        return false;
+    }
+
+    void DespawnFarNpcs(Vector2 center, Vector2 despawnHalf)
+    {
+        for (int i = activeNpcs.Count - 1; i >= 0; i--)
+        {
+            GameObject npc = activeNpcs[i];
+            if (npc == null) { activeNpcs.RemoveAt(i); continue; }
+
+            if (!Inside((Vector2)npc.transform.position - center, despawnHalf))
+            {
+                activeNpcs.RemoveAt(i);
+                Destroy(npc);
+            }
+        }
+    }
 
     GameObject CreateNpc(Vector2 pos, float angle)
     {
@@ -72,44 +144,24 @@ public class NPCSpawner : MonoBehaviour
         npc.transform.position = pos;
         npc.transform.rotation = Quaternion.Euler(0f, 0f, angle);
         npc.transform.localScale = npcScale;
- 
+
         SpriteRenderer sr = npc.AddComponent<SpriteRenderer>();
         sr.sprite = npcSprite;
         sr.sortingOrder = sortingOrder;
- 
+
         // kinematic, like the player, because NpcMovement moves it with MovePosition
         Rigidbody2D rb = npc.AddComponent<Rigidbody2D>();
         rb.bodyType = RigidbodyType2D.Kinematic;
         rb.gravityScale = 0f;
-        
+        rb.useFullKinematicContacts = true;
+
         BoxCollider2D box = npc.AddComponent<BoxCollider2D>();
         box.size = npcSprite.bounds.size;
         box.offset = npcSprite.bounds.center;
-        rb.useFullKinematicContacts = true;
- 
+
         NpcMovement move = npc.AddComponent<NpcMovement>();
         move.spriteFacingAngle = spriteFacingAngle;
+        move.moveSpeed = Random.Range(minSpeed, maxSpeed);
         return npc;
-    }
-
-    void DespawnFarNpcs()
-    {
-        // loop backwards so removing items doesn't skip any
-        for (int i = activeNpcs.Count - 1; i >= 0; i--)
-        {
-            GameObject npc = activeNpcs[i];
-
-            if (npc == null)
-            {
-                activeNpcs.RemoveAt(i);
-                continue;
-            }
-
-            if (Vector2.Distance(npc.transform.position, player.position) > despawnDistance)
-            {
-                activeNpcs.RemoveAt(i);
-                Destroy(npc);
-            }
-        }
     }
 }
