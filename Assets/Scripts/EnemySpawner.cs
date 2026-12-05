@@ -32,6 +32,7 @@ public class EnemySpawner : MonoBehaviour
     private float nextStuckCheck;
     private float spawnedAt;
     private float farTimer;
+    public GameObject CurrentEnemy { get { return enemy; } }
 
     void Start()
     {

@@ -22,6 +22,8 @@ public class LaneMovement : MonoBehaviour
 
     void Update()
     {
+        if (Time.timeScale == 0f) return;   // ignore input if paused
+
         // only remember key presses here; the car reacts to them in FixedUpdate
         if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W)) QueueKey(Vector2Int.up);
         if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S)) QueueKey(Vector2Int.down);
