@@ -6,6 +6,8 @@ public class GameManager : MonoBehaviour
 {
     public static bool IsGameOver { get; private set; }
 
+    public ScoreManager scoreManager;
+
     void Awake()
     {
         IsGameOver = false;
@@ -50,6 +52,7 @@ public class GameManager : MonoBehaviour
         small.fontStyle = FontStyle.Normal;
 
         GUI.Label(new Rect(0, Screen.height * 0.35f, Screen.width, 80), "YOU CRASHED", big);
-        GUI.Label(new Rect(0, Screen.height * 0.35f + 80, Screen.width, 50), "Press " + restartKey + " to restart", small);
+        GUI.Label(new Rect(0, Screen.height * 0.35f + 80, Screen.width, 50), "Score: " + scoreManager.GetScore(), small);
+        GUI.Label(new Rect(0, Screen.height * 0.35f + 130, Screen.width, 50), "Press " + restartKey + " to restart", small);
     }
 }

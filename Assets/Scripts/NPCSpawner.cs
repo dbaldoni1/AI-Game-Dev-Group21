@@ -16,8 +16,12 @@ public class NPCSpawner : MonoBehaviour
     public float spriteFacingAngle = 0f;
 
     [Header("Density")]
-    [Tooltip("How many NPCs to keep alive around the player")]
+    [Tooltip("How many NPCs at the very start")]
+    public int startNpcs = 4;
+    [Tooltip("The most NPCs allowed once fully ramped up")]
     public int targetNpcs = 25;
+    [Tooltip("Seconds until the max is reached")]
+    public float rampSeconds = 120f;
     [Tooltip("Spawn attempts per second while below the target")]
     public float spawnAttemptsPerSecond = 30f;
     [Tooltip("For the first second, allow spawning on-screen so the scene starts busy")]
@@ -66,10 +70,12 @@ public class NPCSpawner : MonoBehaviour
         Vector2 inner = filling ? Vector2.zero : half * spawnInner;
         Vector2 outer = half * spawnOuter;
 
-        // Several attempts per frame; most fail cheaply (not a road / occupied),
-        // so a high rate fills up quickly without doing much work.
+        // difficulty goes from 0 to 1 over rampSeconds, then stays at 1
+        float difficulty = Mathf.Clamp01(Time.timeSinceLevelLoad / rampSeconds);
+        int currentTarget = Mathf.RoundToInt(Mathf.Lerp(startNpcs, targetNpcs, difficulty));
+
         spawnBudget = Mathf.Min(spawnBudget + Time.deltaTime * spawnAttemptsPerSecond, 50f);
-        while (spawnBudget >= 1f && activeNpcs.Count < targetNpcs)
+        while (spawnBudget >= 1f && activeNpcs.Count < currentTarget)
         {
             spawnBudget -= 1f;
             TrySpawn(center, inner, outer);
